@@ -1,0 +1,51 @@
+# Ulmo: ORA grade notifications can exceed URLField's default 200 characters.
+# Keep the model and migration together; fail on incompatible upstream changes.
+RUN <<'SH'
+set -eu
+cd /openedx/edx-platform
+notification_patch=$(mktemp)
+trap 'rm -f "$notification_patch"' EXIT
+cat > "$notification_patch" <<'PATCH'
+diff --git a/openedx/core/djangoapps/notifications/models.py b/openedx/core/djangoapps/notifications/models.py
+--- a/openedx/core/djangoapps/notifications/models.py
++++ b/openedx/core/djangoapps/notifications/models.py
+@@ -144,7 +144,7 @@ class Notification(TimeStampedModel):
+     app_name = models.CharField(max_length=64, db_index=True)
+     notification_type = models.CharField(max_length=64)
+     content_context = models.JSONField(default=dict)
+-    content_url = models.URLField(null=True, blank=True)
++    content_url = models.URLField(max_length=2048, null=True, blank=True)
+     web = models.BooleanField(default=True, null=False, blank=False)
+     email = models.BooleanField(default=False, null=False, blank=False)
+     push = models.BooleanField(default=False, null=False, blank=False)
+diff --git a/openedx/core/djangoapps/notifications/migrations/0010_alter_notification_content_url.py b/openedx/core/djangoapps/notifications/migrations/0010_alter_notification_content_url.py
+new file mode 100644
+--- /dev/null
++++ b/openedx/core/djangoapps/notifications/migrations/0010_alter_notification_content_url.py
+@@ -0,0 +1,16 @@
++from django.db import migrations, models
++
++
++class Migration(migrations.Migration):
++
++    dependencies = [
++        ('notifications', '0009_notification_push'),
++    ]
++
++    operations = [
++        migrations.AlterField(
++            model_name='notification',
++            name='content_url',
++            field=models.URLField(blank=True, max_length=2048, null=True),
++        ),
++    ]
+PATCH
+if git apply --reverse --check "$notification_patch" 2>/dev/null; then
+    echo "Notification URL length fix is already applied."
+elif git apply --check "$notification_patch"; then
+    git apply "$notification_patch"
+else
+    echo "Cannot apply Ulmo notification URL length fix; review upstream model and migrations." >&2
+    exit 1
+fi
+SH
